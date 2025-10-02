@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Interactive Soho Map</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster/dist/MarkerCluster.Default.css" />
+  <style>
+    body { margin:0; padding:0; }
+    #map { position:absolute; top:0; bottom:0; left:250px; right:0; }
+    #sidebar {
+      position:absolute;
+      top:0; left:0; bottom:0;
+      width:250px;
+      overflow-y:auto;
+      background:#fff;
+      padding:10px;
+      box-shadow: 2px 0 5px rgba(0,0,0,0.3);
+      z-index:1000;
+    }
+    #sidebar h2 { margin-top:0; font-size:18px; }
+    #sidebar input { width:100%; padding:5px; margin-bottom:10px; }
+    .filter-buttons { margin-bottom:10px; }
+    .filter-buttons button { margin:2px; padding:5px; width:100%; cursor:pointer; }
+    .location-item { padding:5px; cursor:pointer; border-bottom:1px solid #ddd; }
+    .location-item:hover { background:#f0f0f0; }
+  </style>
+</head>
+<body>
+
+<div id="sidebar">
+  <h2>Soho Locations</h2>
+  <div class="filter-buttons">
+    <button onclick="filterMarkers('All')">All</button>
+    <button onclick="filterMarkers('Restaurant')">Restaurants</button>
+    <button onclick="filterMarkers('Cafe')">Cafes</button>
+    <button onclick="filterMarkers('Tailor')">Tailors</button>
+  </div>
+  <input type="text" id="search" placeholder="Search..." onkeyup="searchLocations()">
+  <div id="location-list"></div>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster/dist/leaflet.markercluster.js"></script>
+<script>
+  var map = L.map('map').setView([51.513, -0.13], 14);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(map);
+
+  var icons = {
+    "Restaurant": L.icon({iconUrl: 'https://cdn-icons-png.flaticon.com/512/3075/3075977.png', iconSize: [30,30], iconAnchor:[15,30]}),
+    "Cafe": L.icon({iconUrl: 'https://cdn-icons-png.flaticon.com/512/685/685352.png', iconSize:[30,30], iconAnchor:[15,30]}),
+    "Tailor": L.icon({iconUrl: 'https://cdn-icons-png.flaticon.com/512/281/281760.png', iconSize:[30,30], iconAnchor:[15,30]})
+  };
+
+  var locations = [
+    {name: "Gilgamesh", type: "Restaurant", lat: 51.51237545, lon: -0.1268155897, link: "https://thatsup.co.uk/soho/gilgamesh"},
+    {name: "Dege & Skinner", type: "Tailor", lat: 51.51090072, lon: -0.1394521744, link: "https://thatsup.co.uk/soho/dege-skinner"},
+    {name: "Papa L's Kitchen", type: "Restaurant", lat: 51.50931861, lon: -0.1342567474, link: "https://thatsup.co.uk/soho/papa-ls-kitchen"},
+    {name: "Osteria Del Mare", type: "Restaurant", lat: 51.51110283, lon: -0.1197989744, link: "https://thatsup.co.uk/soho/osteria-del-mare"},
+    {name: "The Great Thai & Go Restaurant", type: "Restaurant", lat: 51.51617705, lon: -0.1282052744, link: "https://thatsup.co.uk/soho/the-great-thai-and-go"},
+    {name: "Cora Pearl", type: "Restaurant", lat: 51.51134624, lon: -0.1231919204, link: "https://thatsup.co.uk/soho/cora-pearl"},
+    {name: "Kitty Fisher's", type: "Restaurant", lat: 51.50665884, lon: -0.1453585823, link: "https://thatsup.co.uk/soho/kitty-fishers"},
+    {name: "Agrodolce", type: "Restaurant", lat: 51.52003286, lon: -0.1359803339, link: "https://thatsup.co.uk/soho/agrodolce"},
+    {name: "Novikov", type: "Restaurant", lat: 51.50780494, lon: -0.1425201357, link: "https://thatsup.co.uk/soho/novikov"},
+    {name: "Forty Dean Street", type: "Restaurant", lat: 51.51346545, lon: -0.1315008302, link: "https://thatsup.co.uk/soho/forty-dean-street"},
+    {name: "27 Old Compton Street", type: "Restaurant", lat: 51.51313309, lon: -0.1305076656, link: "https://thatsup.co.uk/soho/27-old-compton-street"},
+    {name: "64 Old Compton Street", type: "Restaurant", lat: 51.51282957, lon: -0.131977986, link: "https://thatsup.co.uk/soho/64-old-compton-street"},
+    {name: "Punk Royale", type: "Restaurant", lat: 51.50933283, lon: -0.1372382878, link: "https://thatsup.co.uk/soho/punk-royale"},
+    {name: "Sael", type: "Restaurant", lat: 51.50900429, lon: -0.1327684915, link: "https://thatsup.co.uk/soho/sael"},
+    {name: "Kula Cafe", type: "Cafe", lat: 51.51519043, lon: -0.1501239455, link: "https://thatsup.co.uk/soho/kula-cafe"}
+  ];
+
+  var markers = L.markerClusterGroup();
+  var markerObjects = [];
+
+  function addMarkers(filterType='All') {
+    markers.clearLayers();
+    markerObjects = [];
+    locations.forEach(function(loc){
+      if(filterType==='All' || loc.type===filterType){
+        var marker = L.marker([loc.lat, loc.lon], {icon: icons[loc.type]})
+          .bindPopup("<b>"+loc.name+"</b><br>Type: "+loc.type+"<br><a href='"+loc.link+"' target='_blank'>View on Thatsup</a>");
+        markers.addLayer(marker);
+        markerObjects.push({marker: marker, data: loc});
+      }
+    });
+    map.addLayer(markers);
+    updateSidebar();
+  }
+
+  addMarkers();
+
+  function filterMarkers(category){
+    addMarkers(category);
+  }
+
+  function updateSidebar(){
+    var list = document.getElementById('location-list');
+    list.innerHTML = '';
+    markerObjects.forEach(function(obj){
+      var div = document.createElement('div');
+      div.className = 'location-item';
+      div.innerHTML = obj.data.name + " ("+obj.data.type+")";
+      div.onclick = function(){
+        map.setView([obj.data.lat, obj.data.lon], 17);
+        obj.marker.openPopup();
+      };
+      list.appendChild(div);
+    });
+  }
+
+  function searchLocations(){
+    var input = document.getElementById('search').value.toLowerCase();
+    var list = document.getElementById('location-list');
+    list.innerHTML = '';
+    markerObjects.forEach(function(obj){
+      if(obj.data.name.toLowerCase().includes(input) || obj.data.type.toLowerCase().includes(input)){
+        var div = document.createElement('div');
+        div.className = 'location-item';
+        div.innerHTML = obj.data.name + " ("+obj.data.type+")";
+        div.onclick = function(){
+          map.setView([obj.data.lat, obj.data.lon], 17);
+          obj.marker.openPopup();
+        };
+        list.appendChild(div);
+      }
+    });
+  }
+
+</script>
+
+</body>
+</html>
